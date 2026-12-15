@@ -454,62 +454,12 @@ body {
   margin-top: 2px;
 }
 
-.auth-divider {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  color: var(--text-muted);
-  font-size: 0.76rem;
-}
-
-.auth-divider::before,
-.auth-divider::after {
-  content: '';
-  flex: 1;
-  height: 1px;
-  background: var(--border-subtle);
-}
-
-.demo-btn {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  padding: 11px 14px;
-  border-radius: var(--radius-md);
-  border: 1px dashed var(--border-strong);
-  background: var(--bg-subtle);
-  color: var(--text-primary);
-  font-family: inherit;
-  text-align: left;
-  cursor: pointer;
-  transition: all var(--transition);
-}
-
-.demo-btn svg {
-  color: var(--indigo);
-  flex-shrink: 0;
-}
-
-.demo-btn-text {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.demo-btn-text strong {
-  font-size: 0.85rem;
-}
-
-.demo-btn-text span {
-  font-size: 0.74rem;
+.auth-hint {
+  margin: 0;
   color: var(--text-secondary);
-}
-
-.demo-btn:hover {
-  border-color: var(--indigo);
-  background: var(--indigo-soft);
-  transform: translateY(-1px);
+  font-size: 0.78rem;
+  line-height: 1.5;
+  text-align: center;
 }
 
 /* ==========================================================================

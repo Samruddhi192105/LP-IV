@@ -1,12 +1,17 @@
 /**
  * TaskMaster To-Do List Application (v1.1)
- * Architecture: User Interface (Auth + Workspace) -> Application -> Scoped Web Storage + REST API
+ * Architecture: User Interface (Auth + Workspace) -> Application -> Scoped browser localStorage
  */
 
-const BASE_STORAGE_KEY = 'tasks';
 const THEME_KEY = 'taskmaster-theme';
-const SESSION_KEY = 'taskmaster_session';
-const LOCAL_USERS_KEY = 'taskmaster_local_users';
+const USERS_KEY = 'taskmaster-users';
+const SESSION_KEY = 'taskmaster-session';
+const TASKS_KEY_PREFIX = 'taskmaster-tasks:';
+const TASK_CATEGORIES = new Set(['General', 'Work', 'Study', 'Personal', 'Testing']);
+const TASK_PRIORITIES = new Set(['low', 'medium', 'high']);
+
+let currentUser = null;
+let taskCache = [];
 
 const state = {
   authMode: 'login',
@@ -18,22 +23,261 @@ const state = {
 };
 
 /* ==========================================================================
-   Session & Authentication Layer
+   Local Storage & Cryptography Helpers
    ========================================================================== */
 
-/**
- * Reads the active authenticated session from localStorage.
- * @returns {{ token: string, user: Object }|null}
- */
-export function getSession() {
+function readStorageJson(key, fallback) {
   try {
-    const raw = localStorage.getItem(SESSION_KEY);
-    if (!raw) return null;
+    const raw = localStorage.getItem(key);
+    if (!raw) return fallback;
     const parsed = JSON.parse(raw);
-    return parsed && parsed.user ? parsed : null;
+    return parsed ?? fallback;
   } catch {
-    return null;
+    return fallback;
   }
+}
+
+function writeStorageJson(key, value) {
+  localStorage.setItem(key, JSON.stringify(value));
+}
+
+function generateId(prefix = 'task') {
+  if (typeof globalThis.crypto?.randomUUID === 'function') {
+    return `${prefix}_${globalThis.crypto.randomUUID()}`;
+  }
+  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function randomHex(byteLength = 16) {
+  const bytes = new Uint8Array(byteLength);
+  if (typeof globalThis.crypto?.getRandomValues === 'function') {
+    globalThis.crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < byteLength; i += 1) {
+      bytes[i] = Math.floor(Math.random() * 256);
+    }
+  }
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function hexToBytes(hex) {
+  const bytes = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < bytes.length; i += 1) {
+    bytes[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  }
+  return bytes;
+}
+
+function bytesToHex(bytes) {
+  return Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function encodeUtf8(str) {
+  if (typeof TextEncoder !== 'undefined') {
+    return new TextEncoder().encode(str);
+  }
+  const encoded = unescape(encodeURIComponent(str));
+  const bytes = new Uint8Array(encoded.length);
+  for (let i = 0; i < encoded.length; i += 1) {
+    bytes[i] = encoded.charCodeAt(i);
+  }
+  return bytes;
+}
+
+function sha256Bytes(messageBytes) {
+  const k = [
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+  ];
+  const h = [
+    0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
+    0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
+  ];
+  const bitLen = messageBytes.length * 8;
+  const paddedLen = Math.ceil((messageBytes.length + 9) / 64) * 64;
+  const padded = new Uint8Array(paddedLen);
+  padded.set(messageBytes);
+  padded[messageBytes.length] = 0x80;
+  const view = new DataView(padded.buffer);
+  view.setUint32(paddedLen - 8, Math.floor(bitLen / 0x100000000), false);
+  view.setUint32(paddedLen - 4, bitLen >>> 0, false);
+
+  const w = new Uint32Array(64);
+  const rotr = (n, x) => (x >>> n) | (x << (32 - n));
+
+  for (let offset = 0; offset < paddedLen; offset += 64) {
+    for (let i = 0; i < 16; i += 1) {
+      w[i] = view.getUint32(offset + i * 4, false);
+    }
+    for (let i = 16; i < 64; i += 1) {
+      const s0 = rotr(7, w[i - 15]) ^ rotr(18, w[i - 15]) ^ (w[i - 15] >>> 3);
+      const s1 = rotr(17, w[i - 2]) ^ rotr(19, w[i - 2]) ^ (w[i - 2] >>> 10);
+      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;
+    }
+
+    let [a, b, c, d, e, f, g, hh] = h;
+    for (let i = 0; i < 64; i += 1) {
+      const s1 = rotr(6, e) ^ rotr(11, e) ^ rotr(25, e);
+      const ch = (e & f) ^ (~e & g);
+      const temp1 = (hh + s1 + ch + k[i] + w[i]) >>> 0;
+      const s0 = rotr(2, a) ^ rotr(13, a) ^ rotr(22, a);
+      const maj = (a & b) ^ (a & c) ^ (b & c);
+      const temp2 = (s0 + maj) >>> 0;
+
+      hh = g;
+      g = f;
+      f = e;
+      e = (d + temp1) >>> 0;
+      d = c;
+      c = b;
+      b = a;
+      a = (temp1 + temp2) >>> 0;
+    }
+
+    h[0] = (h[0] + a) >>> 0;
+    h[1] = (h[1] + b) >>> 0;
+    h[2] = (h[2] + c) >>> 0;
+    h[3] = (h[3] + d) >>> 0;
+    h[4] = (h[4] + e) >>> 0;
+    h[5] = (h[5] + f) >>> 0;
+    h[6] = (h[6] + g) >>> 0;
+    h[7] = (h[7] + hh) >>> 0;
+  }
+
+  return h.map((val) => val.toString(16).padStart(8, '0')).join('');
+}
+
+function timingSafeEqualHex(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i += 1) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+async function derivePbkdf2Hex(password, saltHex, iterations) {
+  const keyMaterial = await globalThis.crypto.subtle.importKey(
+    'raw',
+    encodeUtf8(password),
+    'PBKDF2',
+    false,
+    ['deriveBits'],
+  );
+  const derivedBits = await globalThis.crypto.subtle.deriveBits(
+    {
+      name: 'PBKDF2',
+      salt: hexToBytes(saltHex),
+      iterations,
+      hash: 'SHA-256',
+    },
+    keyMaterial,
+    256,
+  );
+  return bytesToHex(derivedBits);
+}
+
+function deriveIteratedSha256Hex(password, saltHex, iterations) {
+  let digest = sha256Bytes(encodeUtf8(`${saltHex}:${password}`));
+  for (let i = 1; i < iterations; i += 1) {
+    digest = sha256Bytes(encodeUtf8(`${saltHex}:${digest}`));
+  }
+  return digest;
+}
+
+async function hashPassword(password) {
+  const saltHex = randomHex(16);
+  if (typeof globalThis.crypto?.subtle?.importKey === 'function' &&
+      typeof globalThis.crypto?.subtle?.deriveBits === 'function') {
+    const iterations = 100000;
+    const derivedHex = await derivePbkdf2Hex(password, saltHex, iterations);
+    return `pbkdf2$${iterations}$${saltHex}$${derivedHex}`;
+  }
+  const iterations = 1000;
+  const derivedHex = deriveIteratedSha256Hex(password, saltHex, iterations);
+  return `sha256$${iterations}$${saltHex}$${derivedHex}`;
+}
+
+async function verifyPassword(password, storedHash) {
+  if (typeof password !== 'string' || password.length > 1024) return false;
+  const [algorithm, iterStr, saltHex, expectedHex] = String(storedHash || '').split('$');
+  const iterations = Number(iterStr);
+  if (!Number.isInteger(iterations) || iterations < 1 ||
+      !/^[0-9a-f]{32}$/i.test(saltHex || '') || !/^[0-9a-f]{64}$/i.test(expectedHex || '')) {
+    return false;
+  }
+
+  if (algorithm === 'pbkdf2') {
+    if (typeof globalThis.crypto?.subtle?.importKey !== 'function') return false;
+    const actualHex = await derivePbkdf2Hex(password, saltHex, iterations);
+    return timingSafeEqualHex(actualHex, expectedHex);
+  }
+
+  if (algorithm === 'sha256') {
+    const actualHex = deriveIteratedSha256Hex(password, saltHex, iterations);
+    return timingSafeEqualHex(actualHex, expectedHex);
+  }
+
+  return false;
+}
+
+/* ==========================================================================
+   Session & Authentication Layer (localStorage)
+   ========================================================================== */
+
+function getStoredUsers() {
+  const users = readStorageJson(USERS_KEY, []);
+  return Array.isArray(users) ? users : [];
+}
+
+function saveStoredUsers(users) {
+  writeStorageJson(USERS_KEY, users);
+}
+
+function sanitizeUser(user) {
+  return {
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    createdAt: user.createdAt,
+  };
+}
+
+function saveActiveSession(userId) {
+  writeStorageJson(SESSION_KEY, { userId });
+}
+
+function clearActiveSession() {
+  try {
+    localStorage.removeItem(SESSION_KEY);
+  } catch {
+    // Ignore storage restriction errors
+  }
+}
+
+function resetFilterControls() {
+  state.filterStatus = 'all';
+  state.filterPriority = 'all';
+  state.filterCategory = 'all';
+  state.searchQuery = '';
+
+  const searchInput = document.getElementById('search-tasks');
+  if (searchInput) searchInput.value = '';
+  const priorityFilter = document.getElementById('filter-priority');
+  if (priorityFilter) priorityFilter.value = 'all';
+  const categoryFilter = document.getElementById('filter-category');
+  if (categoryFilter) categoryFilter.value = 'all';
+  document.querySelectorAll('.filter-tab').forEach((tab) => {
+    const active = tab.dataset.filter === 'all';
+    tab.classList.toggle('active', active);
+    tab.setAttribute('aria-selected', String(active));
+  });
 }
 
 /**
@@ -41,64 +285,13 @@ export function getSession() {
  * @returns {Object|null}
  */
 export function getCurrentUser() {
-  return getSession()?.user || null;
+  return currentUser;
 }
 
 /**
- * Persists the active session to localStorage.
- * @param {{ token: string, user: Object }|null} session
- */
-function setSession(session) {
-  if (!session) {
-    localStorage.removeItem(SESSION_KEY);
-    return;
-  }
-  localStorage.setItem(SESSION_KEY, JSON.stringify(session));
-}
-
-/**
- * Computes the storage key for the active user (falls back to 'tasks' for unit tests / guest).
- * @returns {string}
- */
-function getActiveStorageKey() {
-  const user = getCurrentUser();
-  return user && user.id ? `${BASE_STORAGE_KEY}_${user.id}` : BASE_STORAGE_KEY;
-}
-
-function getLocalUsers() {
-  try {
-    const raw = localStorage.getItem(LOCAL_USERS_KEY);
-    const parsed = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
-
-function saveLocalUsers(users) {
-  localStorage.setItem(LOCAL_USERS_KEY, JSON.stringify(users));
-}
-
-function encodeLocalPassword(password) {
-  let hash = 0;
-  for (let i = 0; i < password.length; i += 1) {
-    hash = (hash * 31 + password.charCodeAt(i)) >>> 0;
-  }
-  return `loc_${hash.toString(16)}_${password.length}`;
-}
-
-function canUseBackendApi() {
-  return (
-    typeof window !== 'undefined' &&
-    typeof fetch === 'function' &&
-    /^https?:$/.test(window.location?.protocol || '')
-  );
-}
-
-/**
- * Registers a new user via API (or localStorage fallback in offline/JSDOM mode).
+ * Registers a persistent account in localStorage.
  * @param {{ name: string, email: string, password: string }} credentials
- * @returns {Promise<{ token: string, user: Object }>}
+ * @returns {Promise<{ status: string, user: Object }>}
  */
 export async function registerUser({ name, email, password }) {
   const cleanName = String(name || '').trim();
@@ -108,57 +301,49 @@ export async function registerUser({ name, email, password }) {
   if (cleanName.length < 2) {
     throw new Error('Name must be at least 2 characters.');
   }
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+  if (cleanName.length > 120) {
+    throw new Error('Name must be 120 characters or fewer.');
+  }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail) || cleanEmail.length > 320) {
     throw new Error('Please enter a valid email address.');
   }
-  if (cleanPassword.length < 6) {
-    throw new Error('Password must be at least 6 characters.');
+  if (cleanPassword.length < 8) {
+    throw new Error('Password must be at least 8 characters.');
+  }
+  if (cleanPassword.length > 1024) {
+    throw new Error('Password must be 1024 characters or fewer.');
   }
 
-  if (canUseBackendApi()) {
-    try {
-      const resp = await fetch('/api/auth/register', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: cleanName, email: cleanEmail, password: cleanPassword }),
-      });
-      const data = await resp.json();
-      if (!resp.ok) {
-        throw new Error(data.error || 'Registration failed.');
-      }
-      const session = { token: data.token, user: data.user };
-      setSession(session);
-      return session;
-    } catch (err) {
-      if (!(err instanceof TypeError)) throw err;
-    }
-  }
-
-  // Offline / JSDOM fallback
-  const localUsers = getLocalUsers();
-  if (localUsers.some((u) => u.email === cleanEmail)) {
+  const users = getStoredUsers();
+  if (users.some((u) => u.email === cleanEmail)) {
     throw new Error('An account with this email already exists.');
   }
+
+  const passwordHash = await hashPassword(cleanPassword);
   const newUser = {
-    id: `local_${Date.now().toString(36)}`,
+    id: generateId('user'),
     name: cleanName,
     email: cleanEmail,
-    role: 'Member',
-    passwordHash: encodeLocalPassword(cleanPassword),
+    passwordHash,
     createdAt: new Date().toISOString(),
   };
-  localUsers.push(newUser);
-  saveLocalUsers(localUsers);
-  const { passwordHash: _, ...safeUser } = newUser;
-  const session = { token: `local_tok_${newUser.id}`, user: safeUser };
-  setSession(session);
-  return session;
+
+  users.push(newUser);
+  saveStoredUsers(users);
+  writeTasksForUser(newUser.id, []);
+  saveActiveSession(newUser.id);
+
+  currentUser = sanitizeUser(newUser);
+  taskCache = [];
+  resetFilterControls();
+
+  return { status: 'success', user: currentUser };
 }
 
 /**
- * Authenticates an existing user via API (or localStorage fallback).
+ * Authenticates an existing account stored in localStorage.
  * @param {{ email: string, password: string }} credentials
- * @returns {Promise<{ token: string, user: Object }>}
+ * @returns {Promise<{ status: string, user: Object }>}
  */
 export async function loginUser({ email, password }) {
   const cleanEmail = String(email || '').trim().toLowerCase();
@@ -168,67 +353,55 @@ export async function loginUser({ email, password }) {
     throw new Error('Please enter both email and password.');
   }
 
-  if (canUseBackendApi()) {
-    try {
-      const resp = await fetch('/api/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: cleanEmail, password: cleanPassword }),
-      });
-      const data = await resp.json();
-      if (!resp.ok) {
-        throw new Error(data.error || 'Invalid email or password.');
-      }
-      const session = { token: data.token, user: data.user };
-      setSession(session);
-      return session;
-    } catch (err) {
-      if (!(err instanceof TypeError)) throw err;
-    }
+  const users = getStoredUsers();
+  const matched = users.find((u) => u.email === cleanEmail);
+  if (!matched || !(await verifyPassword(cleanPassword, matched.passwordHash))) {
+    throw new Error('Invalid email or password.');
   }
 
-  // Offline / JSDOM fallback (includes built-in demo user)
-  const localUsers = getLocalUsers();
-  const matched = localUsers.find((u) => u.email === cleanEmail);
-  if (matched && matched.passwordHash === encodeLocalPassword(cleanPassword)) {
-    const { passwordHash: _, ...safeUser } = matched;
-    const session = { token: `local_tok_${matched.id}`, user: safeUser };
-    setSession(session);
-    return session;
-  }
+  saveActiveSession(matched.id);
+  currentUser = sanitizeUser(matched);
+  taskCache = readTasksForUser(currentUser.id);
+  resetFilterControls();
 
-  if (cleanEmail === 'demo@taskmaster.app' && cleanPassword === 'Demo@123') {
-    const demoUser = {
-      id: 'user_demo_01',
-      name: 'Samruddhi Ghawade',
-      email: 'demo@taskmaster.app',
-      role: 'STQA Lead',
-    };
-    const session = { token: 'local_tok_demo', user: demoUser };
-    setSession(session);
-    return session;
-  }
-
-  throw new Error('Invalid email or password.');
+  return { status: 'success', user: currentUser };
 }
 
 /**
  * Signs out the current user and clears the active session.
  */
 export async function logoutUser() {
-  const session = getSession();
-  if (session?.token && canUseBackendApi()) {
-    try {
-      await fetch('/api/auth/logout', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${session.token}` },
-      });
-    } catch {
-      // Ignore network errors on logout
-    }
-  }
-  setSession(null);
+  clearActiveSession();
+  currentUser = null;
+  taskCache = [];
+  resetFilterControls();
   syncAuthUI();
+}
+
+/**
+ * Restores an existing session from localStorage without auto-login.
+ * @returns {Object|null}
+ */
+export function restoreSession() {
+  const session = readStorageJson(SESSION_KEY, null);
+  if (!session || typeof session.userId !== 'string') {
+    currentUser = null;
+    taskCache = [];
+    return null;
+  }
+
+  const users = getStoredUsers();
+  const matched = users.find((u) => u.id === session.userId);
+  if (!matched) {
+    clearActiveSession();
+    currentUser = null;
+    taskCache = [];
+    return null;
+  }
+
+  currentUser = sanitizeUser(matched);
+  taskCache = readTasksForUser(currentUser.id);
+  return currentUser;
 }
 
 /**
@@ -249,17 +422,24 @@ function getPasswordStrength(password) {
 }
 
 /* ==========================================================================
-   Storage Layer (Web Storage API Adapter)
+   localStorage Task Persistence Layer
    ========================================================================== */
 
-function generateId() {
-  return `task_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+function getTasksStorageKey(userId) {
+  return `${TASKS_KEY_PREFIX}${userId}`;
+}
+
+function isValidDate(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const [year, month, day] = value.split('-').map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
 }
 
 function normalizeTask(taskInput) {
   if (typeof taskInput === 'string') {
     return {
-      id: generateId(),
+      id: generateId('task'),
       text: taskInput.trim(),
       completed: false,
       priority: 'medium',
@@ -268,111 +448,136 @@ function normalizeTask(taskInput) {
       createdAt: new Date().toISOString(),
     };
   }
+  const priority = TASK_PRIORITIES.has(taskInput.priority) ? taskInput.priority : 'medium';
+  const category = TASK_CATEGORIES.has(taskInput.category) ? taskInput.category : 'General';
+  const rawDue = taskInput.dueDate ? String(taskInput.dueDate) : '';
+  const dueDate = rawDue && isValidDate(rawDue) ? rawDue : '';
   return {
-    id: taskInput.id || generateId(),
+    id: taskInput.id || generateId('task'),
     text: String(taskInput.text || '').trim(),
     completed: Boolean(taskInput.completed),
-    priority: taskInput.priority || 'medium',
-    category: taskInput.category || 'General',
-    dueDate: taskInput.dueDate || '',
+    priority,
+    category,
+    dueDate,
     createdAt: taskInput.createdAt || new Date().toISOString(),
   };
 }
 
-/**
- * Retrieves all stored tasks from localStorage for the active scope.
- * @returns {Array<Object|string>}
- */
-export function getStoredTasks() {
-  try {
-    const raw = localStorage.getItem(getActiveStorageKey());
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
+function readTasksForUser(userId) {
+  if (!userId) return [];
+  const stored = readStorageJson(getTasksStorageKey(userId), []);
+  if (!Array.isArray(stored)) return [];
+  return stored.map(normalizeTask).filter((task) => Boolean(task.text));
+}
+
+function writeTasksForUser(userId, tasks) {
+  if (!userId) return;
+  writeStorageJson(getTasksStorageKey(userId), tasks.map(normalizeTask));
+}
+
+export function getTasks() {
+  if (!currentUser) return [];
+  return taskCache;
+}
+
+function validateTaskChanges(input, previous = {}) {
+  const hasText = Object.prototype.hasOwnProperty.call(input, 'text') ||
+    Object.prototype.hasOwnProperty.call(input, 'task');
+  const text = hasText ? String(input.text ?? input.task ?? '').trim() : previous.text;
+  if (!text) throw new Error('Task text is required.');
+  if (text.length > 160) throw new Error('Task text must be 160 characters or fewer.');
+
+  const completed = Object.prototype.hasOwnProperty.call(input, 'completed')
+    ? input.completed
+    : previous.completed ?? false;
+  if (typeof completed !== 'boolean') throw new Error('completed must be a boolean.');
+
+  const priority = input.priority === undefined ? previous.priority || 'medium' : String(input.priority);
+  if (!TASK_PRIORITIES.has(priority)) throw new Error('Invalid task priority.');
+
+  const category = input.category === undefined ? previous.category || 'General' : String(input.category);
+  if (!TASK_CATEGORIES.has(category)) throw new Error('Invalid task category.');
+
+  const dueDate = input.dueDate === undefined ? previous.dueDate || '' : String(input.dueDate || '');
+  if (dueDate && !isValidDate(dueDate)) throw new Error('Due date must be a valid YYYY-MM-DD date.');
+
+  return { text, completed, priority, category, dueDate };
+}
+
+function createTask(taskInput, insertIndex = null) {
+  if (!currentUser) {
+    throw new Error('Please sign in to manage tasks.');
   }
-}
-
-function writeStoredTasks(tasks) {
-  localStorage.setItem(getActiveStorageKey(), JSON.stringify(tasks));
-}
-
-/**
- * Saves a single task to localStorage.
- * @param {string|Object} task
- * @returns {Object}
- */
-export function saveTaskToLocalStorage(task) {
-  const tasks = getStoredTasks();
-  const normalized = normalizeTask(task);
-  if (!normalized.text) return normalized;
-  tasks.push(normalized);
-  writeStoredTasks(tasks);
-  return normalized;
-}
-
-/**
- * Removes a task from localStorage by id or matching text.
- * @param {string|Object} taskToRemove
- */
-export function removeTaskFromLocalStorage(taskToRemove) {
-  const tasks = getStoredTasks();
-  const targetId = typeof taskToRemove === 'object' && taskToRemove !== null ? taskToRemove.id : null;
-  const targetText =
-    typeof taskToRemove === 'string'
-      ? taskToRemove.trim()
-      : String(taskToRemove?.text || '').trim();
-
-  let removedOnce = false;
-  const updated = tasks.filter((item) => {
-    if (removedOnce) return true;
-    const itemId = typeof item === 'object' && item !== null ? item.id : null;
-    const itemText = typeof item === 'string' ? item.trim() : String(item?.text || '').trim();
-
-    const isMatch = targetId ? itemId === targetId : itemText === targetText;
-    if (isMatch) {
-      removedOnce = true;
-      return false;
-    }
-    return true;
+  const validated = validateTaskChanges(taskInput);
+  const newTask = normalizeTask({
+    id: taskInput.id || generateId('task'),
+    createdAt: taskInput.createdAt || new Date().toISOString(),
+    ...validated,
   });
 
-  writeStoredTasks(updated);
+  const tasks = readTasksForUser(currentUser.id);
+  if (typeof insertIndex === 'number' && insertIndex >= 0 && insertIndex <= tasks.length) {
+    tasks.splice(insertIndex, 0, newTask);
+  } else {
+    tasks.push(newTask);
+  }
+  writeTasksForUser(currentUser.id, tasks);
+  taskCache = tasks;
+  loadTasks();
+  return newTask;
 }
 
-export function updateTaskInLocalStorage(id, updates) {
-  const tasks = getStoredTasks().map((item) => {
-    const normalized = normalizeTask(item);
-    if (normalized.id === id) {
-      return { ...normalized, ...updates };
-    }
-    return normalized;
-  });
-  writeStoredTasks(tasks);
+function updateTask(id, changes) {
+  if (!currentUser) {
+    throw new Error('Please sign in to manage tasks.');
+  }
+  const tasks = readTasksForUser(currentUser.id);
+  const index = tasks.findIndex((task) => task.id === id);
+  if (index < 0) {
+    throw new Error('Task not found.');
+  }
+
+  const validated = validateTaskChanges(changes, tasks[index]);
+  const updated = normalizeTask({ ...tasks[index], ...validated });
+  tasks[index] = updated;
+  writeTasksForUser(currentUser.id, tasks);
+  taskCache = tasks;
+  loadTasks();
+  return updated;
 }
 
-export function reorderTasksInLocalStorage(sourceId, targetId) {
-  if (!sourceId || !targetId || sourceId === targetId) return;
-  const tasks = getStoredTasks().map(normalizeTask);
-  const fromIndex = tasks.findIndex((t) => t.id === sourceId);
-  const toIndex = tasks.findIndex((t) => t.id === targetId);
-  if (fromIndex === -1 || toIndex === -1) return;
+function deleteTask(id) {
+  if (!currentUser) {
+    throw new Error('Please sign in to manage tasks.');
+  }
+  const tasks = readTasksForUser(currentUser.id);
+  const index = tasks.findIndex((task) => task.id === id);
+  if (index < 0) return -1;
 
-  const [moved] = tasks.splice(fromIndex, 1);
-  tasks.splice(toIndex, 0, moved);
-  writeStoredTasks(tasks);
+  tasks.splice(index, 1);
+  writeTasksForUser(currentUser.id, tasks);
+  taskCache = tasks;
+  loadTasks();
+  return index;
+}
+
+function replaceTaskOrder(orderedTasks) {
+  if (!currentUser) {
+    throw new Error('Please sign in to manage tasks.');
+  }
+  const normalized = orderedTasks.map(normalizeTask);
+  writeTasksForUser(currentUser.id, normalized);
+  taskCache = normalized;
+  loadTasks();
 }
 
 function moveTaskByOffset(taskId, direction) {
-  const tasks = getStoredTasks().map(normalizeTask);
-  const idx = tasks.findIndex((t) => t.id === taskId);
-  const nextIdx = idx + direction;
-  if (idx === -1 || nextIdx < 0 || nextIdx >= tasks.length) return;
-
-  [tasks[idx], tasks[nextIdx]] = [tasks[nextIdx], tasks[idx]];
-  writeStoredTasks(tasks);
-  loadTasks();
+  const tasks = [...getTasks()];
+  const index = tasks.findIndex((task) => task.id === taskId);
+  const nextIndex = index + direction;
+  if (index < 0 || nextIndex < 0 || nextIndex >= tasks.length) return;
+  [tasks[index], tasks[nextIndex]] = [tasks[nextIndex], tasks[index]];
+  replaceTaskOrder(tasks);
 }
 
 /* ==========================================================================
@@ -435,7 +640,7 @@ function showToast(message, onUndo = null) {
 }
 
 function updateMetricsAndEmptyState() {
-  const tasks = getStoredTasks().map(normalizeTask);
+  const tasks = getTasks().map(normalizeTask);
   const total = tasks.length;
   const completed = tasks.filter((t) => t.completed).length;
   const active = total - completed;
@@ -485,7 +690,7 @@ function updateMetricsAndEmptyState() {
         emptySubtitle.textContent = 'Try adjusting your active filter or search query.';
       } else {
         emptyTitle.textContent = 'All clear for now';
-        emptySubtitle.textContent = 'Add your first task above or click Samples to explore TaskMaster.';
+        emptySubtitle.textContent = 'Add your first task above to get started.';
       }
     }
   }
@@ -547,17 +752,11 @@ export function addTaskToDOM(taskInput) {
     : '';
   checkboxBtn.addEventListener('click', () => {
     const nextCompleted = !li.classList.contains('completed');
-    li.classList.toggle('completed', nextCompleted);
-    checkboxBtn.setAttribute('aria-label', nextCompleted ? 'Mark task active' : 'Mark task completed');
-    checkboxBtn.innerHTML = nextCompleted
-      ? '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>'
-      : '';
-    updateTaskInLocalStorage(task.id, { completed: nextCompleted });
-    task.completed = nextCompleted;
-    if (!matchesFilters(task)) {
-      li.remove();
+    try {
+      updateTask(task.id, { completed: nextCompleted });
+    } catch (error) {
+      showToast(error.message || 'Could not update task.');
     }
-    updateMetricsAndEmptyState();
   });
 
   const content = document.createElement('div');
@@ -575,20 +774,30 @@ export function addTaskToDOM(taskInput) {
     editInput.value = task.text;
     editInput.maxLength = 160;
 
+    let editFinished = false;
     const commitEdit = () => {
+      if (editFinished) return;
+      editFinished = true;
       const nextText = editInput.value.trim();
-      if (nextText) {
-        task.text = nextText;
-        textSpan.textContent = nextText;
-        updateTaskInLocalStorage(task.id, { text: nextText });
-        showToast('Task updated');
+      if (nextText && nextText !== task.text) {
+        try {
+          updateTask(task.id, { text: nextText });
+          showToast('Task updated');
+        } catch (error) {
+          showToast(error.message || 'Could not update task.');
+          loadTasks();
+        }
+      } else {
+        editInput.replaceWith(textSpan);
       }
-      editInput.replaceWith(textSpan);
     };
 
     editInput.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') commitEdit();
-      else if (e.key === 'Escape') editInput.replaceWith(textSpan);
+      else if (e.key === 'Escape') {
+        editFinished = true;
+        editInput.replaceWith(textSpan);
+      }
     });
     editInput.addEventListener('blur', commitEdit);
 
@@ -660,14 +869,21 @@ export function addTaskToDOM(taskInput) {
   deleteBtn.className = 'delete-btn';
   deleteBtn.textContent = 'Delete';
   deleteBtn.addEventListener('click', () => {
+    const ownerId = currentUser?.id;
     const snapshot = { ...task };
-    li.remove();
-    removeTaskFromLocalStorage(snapshot);
-    updateMetricsAndEmptyState();
-    showToast(`Removed "${snapshot.text}"`, () => {
-      saveTaskToLocalStorage(snapshot);
-      loadTasks();
-    });
+    try {
+      const removedIndex = deleteTask(snapshot.id);
+      showToast(`Removed "${snapshot.text}"`, () => {
+        if (!currentUser || currentUser.id !== ownerId) return;
+        try {
+          createTask(snapshot, removedIndex);
+        } catch (error) {
+          showToast(error.message || 'Could not restore task.');
+        }
+      });
+    } catch (error) {
+      showToast(error.message || 'Could not delete task.');
+    }
   });
 
   actions.append(moveUpBtn, moveDownBtn, editBtn, deleteBtn);
@@ -694,8 +910,17 @@ export function addTaskToDOM(taskInput) {
     e.preventDefault();
     li.classList.remove('drag-over');
     if (state.draggedTaskId && state.draggedTaskId !== task.id) {
-      reorderTasksInLocalStorage(state.draggedTaskId, task.id);
-      loadTasks();
+      const tasks = [...getTasks()];
+      const sourceIndex = tasks.findIndex((item) => item.id === state.draggedTaskId);
+      const targetIndex = tasks.findIndex((item) => item.id === task.id);
+      if (sourceIndex < 0 || targetIndex < 0) return;
+      const [moved] = tasks.splice(sourceIndex, 1);
+      tasks.splice(targetIndex, 0, moved);
+      try {
+        replaceTaskOrder(tasks);
+      } catch (error) {
+        showToast(error.message || 'Could not reorder tasks.');
+      }
     }
   });
 
@@ -706,7 +931,7 @@ export function addTaskToDOM(taskInput) {
 }
 
 /**
- * Loads tasks from localStorage and renders matching items into #task-list.
+ * Loads the signed-in user's tasks from browser localStorage and renders them.
  */
 export function loadTasks() {
   const taskList = document.getElementById('task-list');
@@ -714,7 +939,9 @@ export function loadTasks() {
     taskList.innerHTML = '';
   }
 
-  const tasks = getStoredTasks().map(normalizeTask);
+  taskCache = currentUser ? readTasksForUser(currentUser.id) : [];
+
+  const tasks = getTasks().map(normalizeTask);
   tasks.forEach((task) => {
     if (matchesFilters(task)) {
       addTaskToDOM(task);
@@ -724,7 +951,7 @@ export function loadTasks() {
   updateMetricsAndEmptyState();
 }
 
-export function handleAddTask() {
+export async function handleAddTask() {
   const taskInput = document.getElementById('task-input');
   if (!taskInput) return null;
 
@@ -741,25 +968,23 @@ export function handleAddTask() {
   const categoryEl = document.getElementById('task-category');
   const dueEl = document.getElementById('task-due');
 
-  const newTask = normalizeTask({
+  const newTask = {
     text,
     priority: priorityEl ? priorityEl.value : 'medium',
     category: categoryEl ? categoryEl.value : 'General',
     dueDate: dueEl ? dueEl.value : '',
-  });
-
-  const saved = saveTaskToLocalStorage(newTask);
-  if (matchesFilters(saved)) {
-    addTaskToDOM(saved);
-  } else {
-    updateMetricsAndEmptyState();
+  };
+  try {
+    const saved = createTask(newTask);
+    taskInput.value = '';
+    if (dueEl) dueEl.value = '';
+    taskInput.focus();
+    showToast('Task added');
+    return saved;
+  } catch (error) {
+    showToast(error.message || 'Could not add task.');
+    return null;
   }
-
-  taskInput.value = '';
-  if (dueEl) dueEl.value = '';
-  taskInput.focus();
-  showToast('Task added');
-  return saved;
 }
 
 /* ==========================================================================
@@ -840,9 +1065,11 @@ function setAuthMode(mode) {
   const strengthWrap = document.getElementById('password-strength');
   const submitBtn = document.getElementById('auth-submit-btn');
   const passwordInput = document.getElementById('auth-password');
+  const nameInput = document.getElementById('auth-name');
   const authError = document.getElementById('auth-error');
 
   if (nameGroup) nameGroup.hidden = !isRegister;
+  if (nameInput) nameInput.required = isRegister;
   if (strengthWrap) strengthWrap.hidden = !isRegister || !(passwordInput && passwordInput.value);
   if (authError) authError.hidden = true;
 
@@ -868,31 +1095,6 @@ function showAuthError(message) {
     errorEl.textContent = message;
     errorEl.hidden = false;
   }
-}
-
-async function seedDemoTasksIfEmpty() {
-  if (getStoredTasks().length > 0) return;
-  const session = getSession();
-  if (session?.token && canUseBackendApi()) {
-    try {
-      const resp = await fetch('/api/tasks', {
-        headers: { Authorization: `Bearer ${session.token}` },
-      });
-      if (resp.ok) {
-        const data = await resp.json();
-        if (Array.isArray(data.tasks) && data.tasks.length > 0) {
-          writeStoredTasks(data.tasks);
-          return;
-        }
-      }
-    } catch {
-      // Fall through to local seed
-    }
-  }
-  [
-    { text: 'Verify Jest unit tests (UC-001 to UC-004)', priority: 'high', category: 'Testing', completed: true },
-    { text: 'Review authenticated TaskMaster UI flow', priority: 'medium', category: 'Work', completed: false },
-  ].forEach((t) => saveTaskToLocalStorage(t));
 }
 
 /**
@@ -951,6 +1153,8 @@ export function setupEventListeners() {
       const nameVal = document.getElementById('auth-name')?.value || '';
       const emailVal = document.getElementById('auth-email')?.value || '';
       const passwordVal = document.getElementById('auth-password')?.value || '';
+      const authError = document.getElementById('auth-error');
+      const strengthWrap = document.getElementById('password-strength');
 
       try {
         if (state.authMode === 'register') {
@@ -960,6 +1164,8 @@ export function setupEventListeners() {
           await loginUser({ email: emailVal, password: passwordVal });
           showToast('Signed in successfully');
         }
+        if (authError) authError.hidden = true;
+        if (strengthWrap) strengthWrap.hidden = true;
         authForm.reset();
         syncAuthUI();
       } catch (err) {
@@ -968,29 +1174,17 @@ export function setupEventListeners() {
     });
   }
 
-  // Quick Demo Login
-  const demoBtn = document.getElementById('demo-login-btn');
-  if (demoBtn && !demoBtn.dataset.listenerAttached) {
-    demoBtn.dataset.listenerAttached = 'true';
-    demoBtn.addEventListener('click', async () => {
-      try {
-        await loginUser({ email: 'demo@taskmaster.app', password: 'Demo@123' });
-        await seedDemoTasksIfEmpty();
-        syncAuthUI();
-        showToast('Signed in as Demo User');
-      } catch (err) {
-        showAuthError(err.message || 'Demo login failed.');
-      }
-    });
-  }
-
   // Logout
   const logoutBtn = document.getElementById('logout-btn');
   if (logoutBtn && !logoutBtn.dataset.listenerAttached) {
     logoutBtn.dataset.listenerAttached = 'true';
-    logoutBtn.addEventListener('click', () => {
-      logoutUser();
-      showToast('Signed out');
+    logoutBtn.addEventListener('click', async () => {
+      try {
+        await logoutUser();
+        showToast('Signed out');
+      } catch (error) {
+        showToast(error.message || 'Could not sign out. Please try again.');
+      }
     });
   }
 
@@ -1065,32 +1259,18 @@ export function setupEventListeners() {
   if (clearCompletedBtn && !clearCompletedBtn.dataset.listenerAttached) {
     clearCompletedBtn.dataset.listenerAttached = 'true';
     clearCompletedBtn.addEventListener('click', () => {
-      const tasks = getStoredTasks().map(normalizeTask);
-      const remaining = tasks.filter((t) => !t.completed);
-      const removedCount = tasks.length - remaining.length;
-      if (removedCount === 0) {
+      if (!currentUser) return;
+      const tasks = readTasksForUser(currentUser.id);
+      const remaining = tasks.filter((task) => !task.completed);
+      const clearedCount = tasks.length - remaining.length;
+      if (clearedCount === 0) {
         showToast('No completed tasks to clear');
         return;
       }
-      writeStoredTasks(remaining);
+      writeTasksForUser(currentUser.id, remaining);
+      taskCache = remaining;
       loadTasks();
-      showToast(`Cleared ${removedCount} completed task${removedCount > 1 ? 's' : ''}`);
-    });
-  }
-
-  // Sample Tasks loader
-  const sampleBtn = document.getElementById('load-samples-btn');
-  if (sampleBtn && !sampleBtn.dataset.listenerAttached) {
-    sampleBtn.dataset.listenerAttached = 'true';
-    sampleBtn.addEventListener('click', () => {
-      const samples = [
-        { text: 'Review Jest unit test assertions (UC-001 to UC-004)', priority: 'high', category: 'Testing' },
-        { text: 'Run Selenium end-to-end verification suite', priority: 'medium', category: 'Study' },
-        { text: 'Be Awesome!', priority: 'low', category: 'Personal' },
-      ];
-      samples.forEach((s) => saveTaskToLocalStorage(s));
-      loadTasks();
-      showToast('Loaded sample tasks');
+      showToast(`Cleared ${clearedCount} completed task${clearedCount === 1 ? '' : 's'}`);
     });
   }
 
@@ -1099,7 +1279,7 @@ export function setupEventListeners() {
   if (exportBtn && !exportBtn.dataset.listenerAttached) {
     exportBtn.dataset.listenerAttached = 'true';
     exportBtn.addEventListener('click', () => {
-      const tasks = getStoredTasks().map(normalizeTask);
+      const tasks = getTasks().map(normalizeTask);
       const blob = new Blob([JSON.stringify(tasks, null, 2)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
@@ -1182,9 +1362,7 @@ export function setupEventListeners() {
 if (typeof document !== 'undefined') {
   document.addEventListener('DOMContentLoaded', () => {
     setupEventListeners();
+    restoreSession();
     syncAuthUI();
-    if (!document.getElementById('auth-view')) {
-      loadTasks();
-    }
   });
 }

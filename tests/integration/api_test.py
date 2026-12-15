@@ -1,95 +1,56 @@
 import json
 import os
 import sys
-import time
 import urllib.error
 import urllib.request
 
 BASE_URL = os.environ.get("API_BASE_URL", "http://127.0.0.1:3000")
 
 
-def request_json(method, path, payload=None, token=None):
+def request(method, path):
     url = f"{BASE_URL}{path}"
-    data = json.dumps(payload).encode("utf-8") if payload is not None else None
-    headers = {}
-    if payload is not None:
-        headers["Content-Type"] = "application/json"
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
-    req = urllib.request.Request(url, data=data, headers=headers, method=method)
+    req = urllib.request.Request(url, method=method)
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     try:
         with opener.open(req, timeout=5) as resp:
-            return resp.status, json.loads(resp.read().decode("utf-8"))
+            return resp.status, resp.read().decode("utf-8"), resp.headers
     except urllib.error.HTTPError as err:
-        raw = err.read().decode("utf-8", errors="replace")
-        try:
-            return err.code, json.loads(raw)
-        except json.JSONDecodeError:
-            return err.code, {"raw": raw}
+        return err.code, err.read().decode("utf-8", errors="replace"), err.headers
 
 
-def run_api_tests():
-    print("Running ST-002 Auth & API Verification Tests...")
+def run_server_tests():
+    print("Running local TaskMaster HTTP server tests...")
 
-    # 1. Health check
-    status, body = request_json("GET", "/api/health")
-    assert status == 200 and body.get("status") == "ok", f"Health check failed: {status} {body}"
-    print("  [PASS] GET /api/health -> 200 OK")
-
-    # 2. Protected endpoint rejects unauthenticated request
-    status, _ = request_json("GET", "/api/tasks")
-    assert status == 401, f"Expected 401 for unauthenticated GET /api/tasks, got {status}"
-    print("  [PASS] GET /api/tasks (unauthenticated) -> 401 Unauthorized")
-
-    # 3. Register user
-    unique_email = f"qa_{int(time.time() * 1000)}@taskmaster.app"
-    status, body = request_json(
-        "POST",
-        "/api/auth/register",
-        {"name": "Utkarsha Chavan", "email": unique_email, "password": "Password123"},
+    status, body, _ = request("GET", "/api/health")
+    data = json.loads(body)
+    assert status == 200 and data.get("status") == "ok" and data.get("storage") == "localStorage", (
+        f"Health check failed: {status} {body}"
     )
-    assert status == 201 and body.get("token"), f"Register failed: {status} {body}"
-    token = body["token"]
-    print(f"  [PASS] POST /api/auth/register -> 201 Created ({unique_email})")
+    print("  [PASS] Local server health check (no external database)")
 
-    # 4. Verify /api/auth/me
-    status, body = request_json("GET", "/api/auth/me", token=token)
-    assert status == 200 and body["user"]["email"] == unique_email, f"Auth me failed: {status} {body}"
-    print("  [PASS] GET /api/auth/me -> 200 OK")
+    for asset, expected_type, snippet in [
+        ("/", "text/html", "TaskMaster"),
+        ("/index.html", "text/html", "auth-view"),
+        ("/styles.css", "text/css", "--bg-canvas"),
+        ("/script.js", "application/javascript", "localStorage"),
+    ]:
+        status, body, headers = request("GET", asset)
+        content_type = headers.get("Content-Type", "")
+        assert status == 200 and expected_type in content_type and snippet in body, (
+            f"Asset check failed for {asset}: {status} {content_type}"
+        )
+    print("  [PASS] Static assets served cleanly at http://127.0.0.1:3000")
 
-    # 5. Authenticated POST /api/tasks (Report ST-002 test data: { "task": "New Task" })
-    status, body = request_json("POST", "/api/tasks", {"task": "New Task"}, token=token)
-    assert status == 201 and body.get("status") == "success", f"POST task failed: {status} {body}"
-    task_id = body["data"]["id"]
-    assert body["data"]["task"] == "New Task"
-    print(f"  [PASS] POST /api/tasks -> 201 Created (id={task_id})")
+    status, _, _ = request("GET", "/nonexistent-route")
+    assert status == 404, f"Expected 404 for unknown route, got {status}"
 
-    # 6. Authenticated GET /api/tasks
-    status, body = request_json("GET", "/api/tasks", token=token)
-    assert status == 200 and any(t["id"] == task_id for t in body.get("tasks", [])), "Created task missing in GET"
-    print("  [PASS] GET /api/tasks -> contains created task")
+    status, _, _ = request("GET", "/api/unknown")
+    assert status == 404, f"Expected 404 for unknown API route, got {status}"
+    print("  [PASS] Unknown routes return 404")
 
-    # 7. Negative validation check
-    status, _ = request_json("POST", "/api/tasks", {"task": "   "}, token=token)
-    assert status == 400, f"Expected 400 for empty task, got {status}"
-    print("  [PASS] POST /api/tasks (empty) -> 400 Bad Request")
-
-    # 8. Authenticated DELETE /api/tasks/:id
-    status, body = request_json("DELETE", f"/api/tasks/{task_id}", token=token)
-    assert status == 200 and body.get("status") == "deleted", f"DELETE failed: {status} {body}"
-    print("  [PASS] DELETE /api/tasks/:id -> 200 Deleted")
-
-    # 9. Logout invalidates token
-    status, _ = request_json("POST", "/api/auth/logout", token=token)
-    assert status == 200, f"Logout failed: {status}"
-    status, _ = request_json("GET", "/api/auth/me", token=token)
-    assert status == 401, f"Expected 401 after logout, got {status}"
-    print("  [PASS] POST /api/auth/logout -> token invalidated")
-
-    print("\nST-002 Auth & API Tests: 9 passed, 9 total")
+    print("\nLocal server tests passed")
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(run_api_tests())
+    sys.exit(run_server_tests())

@@ -4,29 +4,41 @@
 import {
   loadTasks,
   addTaskToDOM,
-  saveTaskToLocalStorage,
-  removeTaskFromLocalStorage,
-  setupEventListeners,
-  updateTaskInLocalStorage,
-  reorderTasksInLocalStorage,
-  getStoredTasks,
+  getTasks,
+  handleAddTask,
   registerUser,
   loginUser,
   logoutUser,
+  restoreSession,
   getCurrentUser,
+  syncAuthUI,
+  setupEventListeners,
 } from '../../script.js';
 
-describe('To-Do List Functions (TaskMaster Unit Tests)', () => {
-  beforeEach(() => {
+describe('TaskMaster UI, local auth, and localStorage persistence unit tests', () => {
+  beforeEach(async () => {
     localStorage.clear();
     document.body.innerHTML = `
-      <div id="input-wrapper">
-        <input id="task-input" type="text" />
+      <div id="auth-view"></div>
+      <div id="workspace-view" hidden>
+        <div id="user-avatar"></div>
+        <div id="user-name"></div>
+        <div id="user-email"></div>
+        <div id="current-date-label"></div>
+        <div id="input-wrapper">
+          <input id="task-input" type="text" />
+        </div>
+        <select id="task-priority"><option value="medium" selected>Medium</option><option value="high">High</option></select>
+        <select id="task-category"><option value="General" selected>General</option><option value="Work">Work</option></select>
+        <input id="task-due" type="date" />
+        <button id="add-task">Add Task</button>
+        <div id="input-error" hidden></div>
+        <ul id="task-list"></ul>
+        <div id="toast-container"></div>
       </div>
-      <button id="add-task">Add Task</button>
-      <div id="input-error" hidden></div>
-      <ul id="task-list"></ul>
     `;
+    setupEventListeners();
+    await logoutUser();
   });
 
   test('UC-001: addTaskToDOM adds a task to the DOM', () => {
@@ -38,56 +50,56 @@ describe('To-Do List Functions (TaskMaster Unit Tests)', () => {
     expect(taskList.textContent).toContain('Delete');
   });
 
-  test('UC-002: saveTaskToLocalStorage saves a task', () => {
-    saveTaskToLocalStorage('Test Task');
+  test('UC-002: loads persisted tasks from localStorage for the signed-in user', async () => {
+    const { user } = await registerUser({
+      name: 'Test User',
+      email: 'test@example.com',
+      password: 'Password123',
+    });
 
-    const stored = getStoredTasks();
-    expect(stored.length).toBe(1);
-    expect(stored[0].text).toBe('Test Task');
-  });
-
-  test('UC-003: removeTaskFromLocalStorage removes a task', () => {
-    saveTaskToLocalStorage('Test Task');
-    expect(getStoredTasks().length).toBe(1);
-
-    removeTaskFromLocalStorage('Test Task');
-    expect(getStoredTasks().length).toBe(0);
-  });
-
-  test('UC-004: loadTasks loads tasks from local storage', () => {
-    localStorage.setItem('tasks', JSON.stringify(['Stored Task 1', 'Stored Task 2']));
+    localStorage.setItem(
+      `taskmaster-tasks:${user.id}`,
+      JSON.stringify([
+        { id: 'task-1', text: 'Stored Task 1', completed: false },
+        { id: 'task-2', text: 'Stored Task 2', completed: true },
+      ]),
+    );
 
     loadTasks();
 
-    const taskList = document.getElementById('task-list');
-    expect(taskList.children.length).toBe(2);
-    expect(taskList.textContent).toContain('Stored Task 1');
-    expect(taskList.textContent).toContain('Stored Task 2');
+    expect(document.getElementById('task-list').children).toHaveLength(2);
+    expect(document.getElementById('task-list').textContent).toContain('Stored Task 1');
+    expect(getTasks()).toHaveLength(2);
   });
 
-  test('add-task button triggers adding a task', () => {
-    setupEventListeners();
-    const input = document.getElementById('task-input');
-    const addBtn = document.getElementById('add-task');
+  test('creates a task in localStorage and updates the task list', async () => {
+    const { user } = await registerUser({
+      name: 'Test User',
+      email: 'create@example.com',
+      password: 'Password123',
+    });
+    document.getElementById('task-input').value = 'Be Awesome!';
 
-    input.value = 'Be Awesome!';
-    addBtn.click();
+    await handleAddTask();
 
-    const taskList = document.getElementById('task-list');
-    expect(taskList.children.length).toBe(1);
-    expect(taskList.textContent).toContain('Be Awesome!');
-    expect(input.value).toBe('');
-    expect(getStoredTasks().length).toBe(1);
+    const stored = JSON.parse(localStorage.getItem(`taskmaster-tasks:${user.id}`));
+    expect(stored).toHaveLength(1);
+    expect(stored[0].text).toBe('Be Awesome!');
+    expect(getTasks()[0].text).toBe('Be Awesome!');
+    expect(document.getElementById('task-input').value).toBe('');
   });
 
-  test('negative case: empty input shows validation error and does not add task', () => {
-    setupEventListeners();
+  test('negative case: empty input shows validation error and does not add task', async () => {
+    await registerUser({
+      name: 'Test User',
+      email: 'negative@example.com',
+      password: 'Password123',
+    });
     const input = document.getElementById('task-input');
-    const addBtn = document.getElementById('add-task');
     const errorEl = document.getElementById('input-error');
 
     input.value = '   ';
-    addBtn.click();
+    await handleAddTask();
 
     const taskList = document.getElementById('task-list');
     expect(taskList.children.length).toBe(0);
@@ -95,58 +107,125 @@ describe('To-Do List Functions (TaskMaster Unit Tests)', () => {
     expect(errorEl.textContent).toContain('Please enter a task');
   });
 
-  test('clicking Delete button removes task from DOM and localStorage', () => {
-    setupEventListeners();
-    const input = document.getElementById('task-input');
-    const addBtn = document.getElementById('add-task');
-
-    input.value = 'Temporary Task';
-    addBtn.click();
-
-    const deleteBtn = document.querySelector('.delete-btn');
-    expect(deleteBtn).not.toBeNull();
-    deleteBtn.click();
-
-    expect(document.getElementById('task-list').children.length).toBe(0);
-    expect(getStoredTasks().length).toBe(0);
-  });
-
-  test('supports completing, editing, and reordering persisted tasks', () => {
-    const t1 = saveTaskToLocalStorage('First Task');
-    const t2 = saveTaskToLocalStorage('Second Task');
-
-    updateTaskInLocalStorage(t1.id, { completed: true, text: 'Updated First Task' });
-    reorderTasksInLocalStorage(t2.id, t1.id);
-
-    const stored = getStoredTasks();
-    expect(stored.map((t) => t.text)).toEqual(['Second Task', 'Updated First Task']);
-    expect(stored[1].completed).toBe(true);
-  });
-
-  test('authentication isolates per-user tasks and clears session on logout', async () => {
-    const reg = await registerUser({
-      name: 'Anushka Gupta',
-      email: 'anushka@example.com',
+  test('task completion and delete operations persist in localStorage', async () => {
+    const { user } = await registerUser({
+      name: 'Test User',
+      email: 'crud@example.com',
       password: 'Password123',
     });
-    expect(getCurrentUser().email).toBe('anushka@example.com');
-    expect(reg.token).toBeTruthy();
+    localStorage.setItem(
+      `taskmaster-tasks:${user.id}`,
+      JSON.stringify([{ id: 'task-1', text: 'Persist this task', completed: false }]),
+    );
+    loadTasks();
 
-    saveTaskToLocalStorage('User Specific Task');
-    expect(getStoredTasks().length).toBe(1);
+    document.querySelector('.task-checkbox').click();
+    let stored = JSON.parse(localStorage.getItem(`taskmaster-tasks:${user.id}`));
+    expect(stored[0].completed).toBe(true);
+
+    document.querySelector('.delete-btn').click();
+    stored = JSON.parse(localStorage.getItem(`taskmaster-tasks:${user.id}`));
+    expect(stored).toHaveLength(0);
+    expect(document.getElementById('task-list').children).toHaveLength(0);
+  });
+
+  test('inline edits and task ordering persist in localStorage', async () => {
+    const { user } = await registerUser({
+      name: 'Test User',
+      email: 'reorder@example.com',
+      password: 'Password123',
+    });
+    localStorage.setItem(
+      `taskmaster-tasks:${user.id}`,
+      JSON.stringify([
+        { id: 'task-1', text: 'First task', completed: false },
+        { id: 'task-2', text: 'Second task', completed: false },
+      ]),
+    );
+    loadTasks();
+
+    const firstTask = document.querySelector('.task-text');
+    firstTask.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    const editInput = document.querySelector('.task-edit-input');
+    editInput.value = 'Edited task';
+    editInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+
+    let stored = JSON.parse(localStorage.getItem(`taskmaster-tasks:${user.id}`));
+    expect(stored[0].text).toBe('Edited task');
+
+    document.querySelector('[aria-label="Move task down"]').click();
+    stored = JSON.parse(localStorage.getItem(`taskmaster-tasks:${user.id}`));
+    expect(stored.map((task) => task.id)).toEqual(['task-2', 'task-1']);
+  });
+
+  test('real registration and login work without auto-login or demo credentials', async () => {
+    expect(restoreSession()).toBeNull();
+    syncAuthUI();
+    expect(getCurrentUser()).toBeNull();
+    expect(document.getElementById('auth-view').hidden).toBe(false);
+    expect(document.getElementById('workspace-view').hidden).toBe(true);
+
+    const registration = await registerUser({
+      name: 'Alice Local',
+      email: 'alice@example.com',
+      password: 'Password123',
+    });
+    expect(registration.user.email).toBe('alice@example.com');
+    expect(registration.user.passwordHash).toBeUndefined();
+    expect(getCurrentUser().email).toBe('alice@example.com');
+
+    const storedUsers = JSON.parse(localStorage.getItem('taskmaster-users'));
+    expect(storedUsers).toHaveLength(1);
+    expect(storedUsers[0].passwordHash).not.toContain('Password123');
+
+    await expect(
+      registerUser({
+        name: 'Duplicate Alice',
+        email: 'alice@example.com',
+        password: 'Password123',
+      }),
+    ).rejects.toThrow('An account with this email already exists.');
 
     await logoutUser();
     expect(getCurrentUser()).toBeNull();
+    expect(restoreSession()).toBeNull();
 
-    // Signing back in restores isolated task scope
-    await loginUser({ email: 'anushka@example.com', password: 'Password123' });
-    expect(getStoredTasks().length).toBe(1);
-    expect(getStoredTasks()[0].text).toBe('User Specific Task');
+    await expect(
+      loginUser({ email: 'alice@example.com', password: 'wrongpassword' }),
+    ).rejects.toThrow('Invalid email or password.');
+    expect(getCurrentUser()).toBeNull();
+
+    await loginUser({ email: 'alice@example.com', password: 'Password123' });
+    expect(getCurrentUser().email).toBe('alice@example.com');
+    expect(restoreSession().email).toBe('alice@example.com');
   });
 
-  test('authentication rejects invalid credentials', async () => {
-    await expect(
-      loginUser({ email: 'missing@example.com', password: 'wrongpassword' })
-    ).rejects.toThrow('Invalid email or password');
+  test('tasks remain isolated per account in localStorage', async () => {
+    await registerUser({
+      name: 'Alice',
+      email: 'alice.iso@example.com',
+      password: 'Password123',
+    });
+    document.getElementById('task-input').value = 'Alice private task';
+    await handleAddTask();
+    expect(getTasks()).toHaveLength(1);
+
+    await logoutUser();
+    expect(getTasks()).toHaveLength(0);
+
+    await registerUser({
+      name: 'Bob',
+      email: 'bob.iso@example.com',
+      password: 'Password123',
+    });
+    loadTasks();
+    expect(getTasks()).toHaveLength(0);
+    expect(document.getElementById('task-list').children).toHaveLength(0);
+
+    await logoutUser();
+    await loginUser({ email: 'alice.iso@example.com', password: 'Password123' });
+    loadTasks();
+    expect(getTasks()).toHaveLength(1);
+    expect(getTasks()[0].text).toBe('Alice private task');
   });
 });

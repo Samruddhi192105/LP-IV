@@ -1,6 +1,7 @@
 import os
 import sys
 import time
+import traceback
 from selenium import webdriver
 from selenium.webdriver.common.by import By
 from selenium.webdriver.support.ui import WebDriverWait
@@ -33,79 +34,85 @@ def create_driver():
         return webdriver.Edge(options=options)
 
 
+def register_user(driver, wait, name, email, password):
+    wait.until(EC.element_to_be_clickable((By.ID, "tab-register"))).click()
+    wait.until(EC.visibility_of_element_located((By.ID, "auth-name"))).send_keys(name)
+    driver.find_element(By.ID, "auth-email").send_keys(email)
+    driver.find_element(By.ID, "auth-password").send_keys(password)
+    driver.find_element(By.ID, "auth-submit-btn").click()
+    wait.until(EC.invisibility_of_element_located((By.ID, "auth-view")))
+    wait.until(EC.visibility_of_element_located((By.ID, "workspace-view")))
+
+
+def login_user(driver, wait, email, password):
+    wait.until(EC.element_to_be_clickable((By.ID, "tab-login"))).click()
+    wait.until(EC.visibility_of_element_located((By.ID, "auth-email"))).send_keys(email)
+    driver.find_element(By.ID, "auth-password").send_keys(password)
+    driver.find_element(By.ID, "auth-submit-btn").click()
+    wait.until(EC.invisibility_of_element_located((By.ID, "auth-view")))
+    wait.until(EC.visibility_of_element_located((By.ID, "workspace-view")))
+
+
+def sign_out(driver, wait):
+    wait.until(EC.element_to_be_clickable((By.ID, "logout-btn"))).click()
+    wait.until(EC.visibility_of_element_located((By.ID, "auth-view")))
+
+
 def test_todo_list():
     app_url = os.environ.get("APP_URL", "http://127.0.0.1:3000/index.html")
     driver = create_driver()
-    wait = WebDriverWait(driver, 10)
-
-    total_steps = 7
-    passed_steps = 0
+    wait = WebDriverWait(driver, 15)
     start = time.time()
 
     try:
-        # Step 1: Navigate to app and verify Auth Portal
         driver.get(app_url)
-        driver.execute_script("localStorage.clear();")
-        driver.refresh()
-        demo_btn = wait.until(EC.element_to_be_clickable((By.ID, "demo-login-btn")))
-        print("Step 1: Navigated to Auth Portal.")
-        passed_steps += 1
-
-        # Step 2: Sign in via Demo Account
-        demo_btn.click()
-        task_input = wait.until(EC.visibility_of_element_located((By.ID, "task-input")))
-        print("Step 2: Authenticated into workspace and located input field.")
-        passed_steps += 1
-
-        # Step 3: Add a task
-        print("Step 3: Clicking 'Add Task' button.")
-        task_input.send_keys("New Task")
-        add_btn = driver.find_element(By.ID, "add-task")
-        add_btn.click()
-        passed_steps += 1
-
-        # Step 4: Verify task appears in task list
-        task_list = wait.until(EC.presence_of_element_located((By.ID, "task-list")))
-        wait.until(lambda d: "New Task" in task_list.text)
-        print(f"Step 4: Current task list text after adding: {task_list.text}")
-        assert "New Task" in task_list.text
-        assert "Delete" in task_list.text
-        print(f"{Colors.GREEN}Step 4 Passed: Task was successfully added.{Colors.RESET}")
-        passed_steps += 1
-
-        # Step 5: Verify session & task persistence across reload
-        driver.refresh()
-        task_list_after_reload = wait.until(EC.visibility_of_element_located((By.ID, "task-list")))
-        assert "New Task" in task_list_after_reload.text
-        print(f"{Colors.GREEN}Step 5 Passed: Auth session and task persisted across reload.{Colors.RESET}")
-        passed_steps += 1
-
-        # Step 6: Delete task
-        print("Step 6: Clicking 'Delete' button for the task.")
-        delete_btns = driver.find_elements(By.CSS_SELECTOR, ".delete-btn")
-        for btn in delete_btns:
-            parent_li = btn.find_element(By.XPATH, "./ancestor::li[1]")
-            if "New Task" in parent_li.text:
-                btn.click()
-                break
-        wait.until(lambda d: "New Task" not in d.find_element(By.ID, "task-list").text)
-        print(f"{Colors.GREEN}Step 6 Passed: Task was successfully removed.{Colors.RESET}")
-        passed_steps += 1
-
-        # Step 7: Sign out returns to Auth Portal
-        logout_btn = wait.until(EC.element_to_be_clickable((By.ID, "logout-btn")))
-        logout_btn.click()
         wait.until(EC.visibility_of_element_located((By.ID, "auth-view")))
-        print(f"{Colors.GREEN}Step 7 Passed: Sign out returned to Auth Portal.{Colors.RESET}")
-        passed_steps += 1
 
-        elapsed = time.time() - start
+        password = "Password123"
+        alice_email = f"selenium_{int(time.time() * 1000)}@example.test"
+        register_user(driver, wait, "Selenium User", alice_email, password)
+
+        task_input = wait.until(EC.visibility_of_element_located((By.ID, "task-input")))
+        task_input.send_keys("Private persistent task")
+        driver.find_element(By.ID, "add-task").click()
+        task_list = wait.until(EC.presence_of_element_located((By.ID, "task-list")))
+        wait.until(lambda browser: "Private persistent task" in task_list.text)
+        assert "Delete" in task_list.text
+
+        driver.refresh()
+        wait.until(EC.visibility_of_element_located((By.ID, "workspace-view")))
+        task_list = driver.find_element(By.ID, "task-list")
+        wait.until(lambda browser: "Private persistent task" in task_list.text)
+        print(f"{Colors.GREEN}Registration, local session, and task persistence passed.{Colors.RESET}")
+
+        sign_out(driver, wait)
+        bob_email = f"selenium_other_{int(time.time() * 1000)}@example.test"
+        register_user(driver, wait, "Second User", bob_email, password)
+        wait.until(EC.presence_of_element_located((By.ID, "task-list")))
+        wait.until(lambda browser: not browser.find_elements(By.CSS_SELECTOR, "#task-list .task-item"))
+        assert "Private persistent task" not in driver.find_element(By.ID, "task-list").text
+        print(f"{Colors.GREEN}Separate account cannot see the first user's task.{Colors.RESET}")
+
+        sign_out(driver, wait)
+        login_user(driver, wait, alice_email, password)
+        task_list = wait.until(EC.visibility_of_element_located((By.ID, "task-list")))
+        wait.until(lambda browser: "Private persistent task" in task_list.text)
+        task_item = driver.find_element(
+            By.XPATH,
+            "//li[contains(@class, 'task-item')][.//span[contains(@class, 'task-text') and text()='Private persistent task']]",
+        )
+        task_item.find_element(By.CSS_SELECTOR, ".delete-btn").click()
+        wait.until(lambda browser: "Private persistent task" not in driver.find_element(By.ID, "task-list").text)
+        print(f"{Colors.GREEN}Registered login and persistent task deletion passed.{Colors.RESET}")
+        sign_out(driver, wait)
+
         print("\nTest Suites: 1 passed, 1 total")
-        print(f"Tests:       {passed_steps} passed, {total_steps} total")
-        print(f"Time:        {elapsed:.3f} s")
+        print("Tests:       3 workflow groups passed")
+        print(f"Time:        {time.time() - start:.3f} s")
         return 0
     except Exception as exc:
         print(f"{Colors.RED}Integration test failed: {exc}{Colors.RESET}")
+        traceback.print_exc()
         return 1
     finally:
         driver.quit()
