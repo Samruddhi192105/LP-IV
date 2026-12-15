@@ -1,0 +1,98 @@
+{
+  "id": "taskmaster-gk-todo-suite",
+  "version": "2.0",
+  "name": "GK To-Do",
+  "url": "http://127.0.0.1:3000",
+  "tests": [
+    {
+      "id": "integration-test-01",
+      "name": "integration_test",
+      "commands": [
+        {
+          "id": "cmd-1",
+          "command": "open",
+          "target": "/index.html",
+          "value": ""
+        },
+        {
+          "id": "cmd-2",
+          "command": "setWindowSize",
+          "target": "1050x980",
+          "value": ""
+        },
+        {
+          "id": "cmd-3",
+          "command": "click",
+          "target": "id=task-input",
+          "value": ""
+        },
+        {
+          "id": "cmd-4",
+          "command": "type",
+          "target": "id=task-input",
+          "value": "This is an Integration Test"
+        },
+        {
+          "id": "cmd-5",
+          "command": "click",
+          "target": "id=add-task",
+          "value": ""
+        },
+        {
+          "id": "cmd-6",
+          "command": "assertText",
+          "target": "css=#task-list .task-text",
+          "value": "This is an Integration Test"
+        }
+      ]
+    },
+    {
+      "id": "jest-test-01",
+      "name": "jest_test",
+      "commands": [
+        {
+          "id": "j-1",
+          "command": "open",
+          "target": "/index.html",
+          "value": ""
+        },
+        {
+          "id": "j-2",
+          "command": "setWindowSize",
+          "target": "1050x980",
+          "value": ""
+        },
+        {
+          "id": "j-3",
+          "command": "click",
+          "target": "id=task-input",
+          "value": ""
+        },
+        {
+          "id": "j-4",
+          "command": "type",
+          "target": "id=task-input",
+          "value": "Be Awesome"
+        },
+        {
+          "id": "j-5",
+          "command": "click",
+          "target": "id=add-task",
+          "value": ""
+        }
+      ]
+    }
+  ],
+  "suites": [
+    {
+      "id": "suite-1",
+      "name": "TaskMaster STQA Suite",
+      "persistSession": false,
+      "parallel": false,
+      "timeout": 300,
+      "tests": ["integration-test-01", "jest-test-01"]
+    }
+  ],
+  "urls": ["http://127.0.0.1:3000"],
+  "plugins": []
+}

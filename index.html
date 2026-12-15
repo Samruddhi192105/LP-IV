@@ -1,0 +1,528 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TaskMaster — Smart To-Do Workspace</title>
+  <meta name="description" content="TaskMaster To-Do List Application with authentication, persistent local storage, priority management, filtering, and automated STQA test suite." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <!-- Ambient Background Decor -->
+  <div class="ambient-bg" aria-hidden="true">
+    <div class="ambient-orb orb-1"></div>
+    <div class="ambient-orb orb-2"></div>
+    <div class="ambient-orb orb-3"></div>
+    <div class="ambient-grid"></div>
+  </div>
+
+  <!-- =====================================================================
+       AUTH PORTAL VIEW (Shown when signed out)
+       ===================================================================== -->
+  <section id="auth-view" class="auth-shell" aria-label="Authentication">
+    <div class="auth-topbar">
+      <div class="brand-group">
+        <div class="brand-logo" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9 11l3 3L22 4" />
+            <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
+          </svg>
+        </div>
+        <div>
+          <div class="brand-title-row">
+            <span class="brand-title">TaskMaster</span>
+            <span class="version-pill">v1.1</span>
+          </div>
+          <p class="brand-subtitle">Focused productivity &bull; Verified quality</p>
+        </div>
+      </div>
+
+      <button type="button" class="icon-btn theme-toggle-btn" aria-label="Toggle dark mode" title="Toggle Light/Dark Theme">
+        <svg class="sun-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="4" />
+          <path d="M12 2v2" /><path d="M12 20v2" />
+          <path d="m4.93 4.93 1.41 1.41" /><path d="m17.66 17.66 1.41 1.41" />
+          <path d="M2 12h2" /><path d="M20 12h2" />
+          <path d="m6.34 17.66-1.41 1.41" /><path d="m19.07 4.93-1.41 1.41" />
+        </svg>
+        <svg class="moon-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+        </svg>
+      </button>
+    </div>
+
+    <div class="auth-card">
+      <!-- Left Showcase Panel -->
+      <div class="auth-hero">
+        <span class="hero-eyebrow">Smart Workspace</span>
+        <h1 class="hero-heading">Plan clearly.<br />Ship consistently.</h1>
+        <p class="hero-copy">
+          Sign in to access your personalized TaskMaster board with priority tracking, inline editing, and encrypted session authentication.
+        </p>
+
+        <div class="hero-preview-card" aria-hidden="true">
+          <div class="preview-row">
+            <span class="preview-dot done"></span>
+            <span class="preview-line done"></span>
+            <span class="preview-tag">Testing</span>
+          </div>
+          <div class="preview-row">
+            <span class="preview-dot active"></span>
+            <span class="preview-line"></span>
+            <span class="preview-tag high">High</span>
+          </div>
+          <div class="preview-row">
+            <span class="preview-dot"></span>
+            <span class="preview-line short"></span>
+            <span class="preview-tag">Study</span>
+          </div>
+        </div>
+
+        <ul class="hero-features">
+          <li>
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+            Per-account isolated task persistence
+          </li>
+          <li>
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+            Scrypt-hashed credentials &amp; token auth
+          </li>
+          <li>
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+            Jest + Selenium verified workflows
+          </li>
+        </ul>
+      </div>
+
+      <!-- Right Form Panel -->
+      <div class="auth-form-panel">
+        <div class="auth-tabs" role="tablist" aria-label="Authentication mode">
+          <button type="button" id="tab-login" class="auth-tab active" data-auth-mode="login" role="tab" aria-selected="true">Sign In</button>
+          <button type="button" id="tab-register" class="auth-tab" data-auth-mode="register" role="tab" aria-selected="false">Create Account</button>
+        </div>
+
+        <form id="auth-form" class="auth-form" novalidate>
+          <div id="auth-name-group" class="field-group" hidden>
+            <label for="auth-name">Full Name</label>
+            <div class="auth-input-wrap">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
+                <circle cx="12" cy="7" r="4" />
+              </svg>
+              <input id="auth-name" type="text" placeholder="e.g. Anushka Gupta" autocomplete="name" />
+            </div>
+          </div>
+
+          <div class="field-group">
+            <label for="auth-email">Email Address</label>
+            <div class="auth-input-wrap">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect width="20" height="16" x="2" y="4" rx="2" />
+                <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />
+              </svg>
+              <input id="auth-email" type="email" placeholder="you@example.com" autocomplete="email" required />
+            </div>
+          </div>
+
+          <div class="field-group">
+            <label for="auth-password">Password</label>
+            <div class="auth-input-wrap">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
+                <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+              </svg>
+              <input id="auth-password" type="password" placeholder="Minimum 6 characters" autocomplete="current-password" required />
+              <button type="button" id="toggle-password-btn" class="eye-btn" aria-label="Show password">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z" />
+                  <circle cx="12" cy="12" r="3" />
+                </svg>
+              </button>
+            </div>
+            <div id="password-strength" class="password-strength" hidden>
+              <div class="strength-track"><div id="strength-fill" class="strength-fill"></div></div>
+              <span id="strength-label">Weak</span>
+            </div>
+          </div>
+
+          <div id="auth-error" class="input-error" role="alert" aria-live="polite" hidden></div>
+
+          <button type="submit" id="auth-submit-btn" class="primary-btn auth-submit-btn">
+            <span>Sign In to Workspace</span>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M5 12h14" />
+              <path d="m12 5 7 7-7 7" />
+            </svg>
+          </button>
+        </form>
+
+        <div class="auth-divider"><span>or explore instantly</span></div>
+
+        <button type="button" id="demo-login-btn" class="demo-btn">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m13 2-2 10h9L7 22l2-10H0z" />
+          </svg>
+          <div class="demo-btn-text">
+            <strong>Continue with Demo Account</strong>
+            <span>demo@taskmaster.app &bull; Pre-loaded sample workspace</span>
+          </div>
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- =====================================================================
+       AUTHENTICATED WORKSPACE VIEW
+       ===================================================================== -->
+  <div id="workspace-view" class="app-shell" hidden>
+    <!-- Top Navigation / Brand Header -->
+    <header class="top-bar">
+      <div class="brand-group">
+        <div class="brand-logo" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9 11l3 3L22 4" />
+            <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
+          </svg>
+        </div>
+        <div>
+          <div class="brand-title-row">
+            <h1 class="brand-title">TaskMaster</h1>
+            <span class="version-pill">v1.1</span>
+          </div>
+          <p class="brand-subtitle" id="current-date-label">Organize your day with clarity</p>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <button type="button" id="load-samples-btn" class="ghost-btn" title="Load sample tasks">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3v12" />
+            <path d="m8 11 4 4 4-4" />
+            <path d="M8 5H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-4" />
+          </svg>
+          <span>Samples</span>
+        </button>
+
+        <button type="button" id="export-tasks-btn" class="ghost-btn" title="Export tasks as JSON">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+            <polyline points="7 10 12 15 17 10" />
+            <line x1="12" x2="12" y1="15" y2="3" />
+          </svg>
+          <span>Export</span>
+        </button>
+
+        <button type="button" id="open-qa-modal" class="ghost-btn" title="View Architecture & QA Info">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9 3h6" />
+            <path d="M10 9h4" />
+            <path d="M10 3v6l-4.7 8.4A2 2 0 0 0 7 20h10a2 2 0 0 0 1.7-2.6L14 9V3" />
+          </svg>
+          <span>QA</span>
+        </button>
+
+        <button type="button" id="theme-toggle" class="icon-btn theme-toggle-btn" aria-label="Toggle dark mode" title="Toggle Light/Dark Theme">
+          <svg class="sun-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="4" />
+            <path d="M12 2v2" /><path d="M12 20v2" />
+            <path d="m4.93 4.93 1.41 1.41" /><path d="m17.66 17.66 1.41 1.41" />
+            <path d="M2 12h2" /><path d="M20 12h2" />
+            <path d="m6.34 17.66-1.41 1.41" /><path d="m19.07 4.93-1.41 1.41" />
+          </svg>
+          <svg class="moon-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+          </svg>
+        </button>
+
+        <!-- Authenticated User Pill -->
+        <div class="user-pill" id="user-pill">
+          <div class="user-avatar" id="user-avatar">U</div>
+          <div class="user-meta">
+            <span class="user-name" id="user-name">User</span>
+            <span class="user-email" id="user-email">user@example.com</span>
+          </div>
+          <button type="button" id="logout-btn" class="logout-btn" title="Sign out" aria-label="Sign out">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+              <polyline points="16 17 21 12 16 7" />
+              <line x1="21" x2="9" y1="12" y2="12" />
+            </svg>
+            <span>Sign Out</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Workspace Card -->
+    <main class="workspace">
+      <!-- Summary Metrics & Progress Strip -->
+      <section class="metrics-strip" aria-label="Task Overview">
+        <div class="metric-card">
+          <span class="metric-label">Total Tasks</span>
+          <strong class="metric-value" id="stat-total">0</strong>
+        </div>
+        <div class="metric-card">
+          <span class="metric-label">Active</span>
+          <strong class="metric-value metric-active" id="stat-active">0</strong>
+        </div>
+        <div class="metric-card">
+          <span class="metric-label">Completed</span>
+          <strong class="metric-value metric-done" id="stat-completed">0</strong>
+        </div>
+        <div class="metric-card progress-card">
+          <div class="progress-ring-wrap">
+            <svg class="progress-ring" width="44" height="44" viewBox="0 0 44 44">
+              <circle class="ring-track" cx="22" cy="22" r="18" stroke-width="4" fill="none" />
+              <circle class="ring-fill" id="progress-ring-circle" cx="22" cy="22" r="18" stroke-width="4" fill="none" stroke-dasharray="113.1" stroke-dashoffset="113.1" />
+            </svg>
+            <span class="ring-text" id="stat-percent">0%</span>
+          </div>
+          <div class="progress-meta">
+            <span class="metric-label">Completion</span>
+            <span class="progress-caption" id="progress-caption">Ready to begin</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Sleek Linear Progress Bar -->
+      <div class="linear-progress-track" aria-hidden="true">
+        <div id="linear-progress-fill" class="linear-progress-fill" style="width: 0%"></div>
+      </div>
+
+      <!-- Task Composer -->
+      <section class="composer-card" aria-label="Add a new task">
+        <div class="composer-main">
+          <div class="input-wrapper" id="input-wrapper">
+            <svg class="input-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="10" />
+              <path d="M12 8v8" />
+              <path d="M8 12h8" />
+            </svg>
+            <input
+              id="task-input"
+              type="text"
+              placeholder="Add a new task... (Press Enter to save, 'n' to focus)"
+              autocomplete="off"
+              maxlength="160"
+              aria-label="Task description"
+            />
+          </div>
+          <button id="add-task" type="button" class="primary-btn">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M5 12h14" />
+              <path d="M12 5v14" />
+            </svg>
+            <span>Add Task</span>
+          </button>
+        </div>
+
+        <div class="composer-options">
+          <div class="option-pill">
+            <label for="task-priority">Priority</label>
+            <select id="task-priority" aria-label="Task priority">
+              <option value="low">Low</option>
+              <option value="medium" selected>Medium</option>
+              <option value="high">High</option>
+            </select>
+          </div>
+
+          <div class="option-pill">
+            <label for="task-category">Category</label>
+            <select id="task-category" aria-label="Task category">
+              <option value="General" selected>General</option>
+              <option value="Work">Work</option>
+              <option value="Study">Study</option>
+              <option value="Personal">Personal</option>
+              <option value="Testing">Testing</option>
+            </select>
+          </div>
+
+          <div class="option-pill">
+            <label for="task-due">Due</label>
+            <input id="task-due" type="date" aria-label="Due date" />
+          </div>
+
+          <span class="shortcut-hint">Double-click task to edit &bull; Drag to reorder</span>
+        </div>
+
+        <div id="input-error" class="input-error" role="alert" aria-live="polite" hidden></div>
+      </section>
+
+      <!-- Filter & Search Controls -->
+      <section class="toolbar" aria-label="Filter and search tasks">
+        <div class="filter-tabs" role="tablist" aria-label="Filter tasks by status">
+          <button type="button" class="filter-tab active" data-filter="all" role="tab" aria-selected="true">
+            All <span class="tab-count" id="count-all">0</span>
+          </button>
+          <button type="button" class="filter-tab" data-filter="active" role="tab" aria-selected="false">
+            Active <span class="tab-count" id="count-active">0</span>
+          </button>
+          <button type="button" class="filter-tab" data-filter="completed" role="tab" aria-selected="false">
+            Completed <span class="tab-count" id="count-completed">0</span>
+          </button>
+        </div>
+
+        <div class="toolbar-right">
+          <div class="search-box">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="11" cy="11" r="8" />
+              <path d="m21 21-4.3-4.3" />
+            </svg>
+            <input id="search-tasks" type="search" placeholder="Search ('/')" aria-label="Search tasks" />
+          </div>
+
+          <select id="filter-priority" class="compact-select" aria-label="Filter by priority">
+            <option value="all">All Priorities</option>
+            <option value="high">High</option>
+            <option value="medium">Medium</option>
+            <option value="low">Low</option>
+          </select>
+
+          <select id="filter-category" class="compact-select" aria-label="Filter by category">
+            <option value="all">All Categories</option>
+            <option value="General">General</option>
+            <option value="Work">Work</option>
+            <option value="Study">Study</option>
+            <option value="Personal">Personal</option>
+            <option value="Testing">Testing</option>
+          </select>
+
+          <button type="button" id="clear-completed-btn" class="text-danger-btn" title="Remove all completed tasks">
+            Clear Completed
+          </button>
+        </div>
+      </section>
+
+      <!-- Task List Surface -->
+      <section class="list-card" aria-label="Task list">
+        <ul id="task-list" class="task-list"></ul>
+
+        <div id="empty-state" class="empty-state" hidden>
+          <div class="empty-illustration" aria-hidden="true">
+            <svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="4" width="18" height="18" rx="3" />
+              <path d="M8 10h8" />
+              <path d="M8 14h5" />
+              <path d="m15 16 2 2 4-4" />
+            </svg>
+          </div>
+          <h2 id="empty-title">All clear for now</h2>
+          <p id="empty-subtitle">Add your first task above or click Samples to explore TaskMaster.</p>
+        </div>
+      </section>
+    </main>
+
+    <!-- Footer -->
+    <footer class="app-footer">
+      <span>TaskMaster To-Do List App &bull; Authenticated &amp; Persistent</span>
+      <span>Dept. of Computer Engineering, RMDSSOE, Pune (STQA Mini Project)</span>
+    </footer>
+  </div>
+
+  <!-- Architecture & QA Modal -->
+  <div id="qa-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="qa-modal-title" hidden>
+    <div class="modal-card">
+      <div class="modal-header">
+        <div>
+          <span class="modal-eyebrow">STQA Mini Project &bull; 2026–27</span>
+          <h2 id="qa-modal-title">System Architecture &amp; Test Matrix</h2>
+        </div>
+        <button type="button" id="close-qa-modal" class="icon-btn" aria-label="Close modal">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M18 6 6 18" />
+            <path d="m6 6 12 12" />
+          </svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div class="arch-diagram">
+          <div class="arch-layer">
+            <h3>User Interface</h3>
+            <div class="arch-chip">auth-portal-view</div>
+            <div class="arch-chip">todo-list-view</div>
+          </div>
+          <div class="arch-arrow" aria-hidden="true">&rarr;</div>
+          <div class="arch-layer">
+            <h3>Application</h3>
+            <div class="arch-chip">auth-session-manager</div>
+            <div class="arch-chip">addTaskToDOM</div>
+            <div class="arch-chip">complete / edit / filter</div>
+          </div>
+          <div class="arch-arrow" aria-hidden="true">&rarr;</div>
+          <div class="arch-layer">
+            <h3>Storage</h3>
+            <div class="arch-chip">saveTaskToLocalStorage</div>
+            <div class="arch-chip">removeTaskFromLocalStorage</div>
+            <div class="arch-chip">Scoped Web Storage</div>
+          </div>
+        </div>
+
+        <div class="qa-table-wrap">
+          <table class="qa-table">
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Suite / Unit</th>
+                <th>Verification Scope</th>
+                <th>Tool</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>UC-001</code></td>
+                <td><code>addTaskToDOM</code></td>
+                <td>Appends task node cleanly to <code>#task-list</code></td>
+                <td>Jest + JSDOM</td>
+              </tr>
+              <tr>
+                <td><code>UC-002</code></td>
+                <td><code>saveTaskToLocalStorage</code></td>
+                <td>Persists tasks via Web Storage API</td>
+                <td>Jest + JSDOM</td>
+              </tr>
+              <tr>
+                <td><code>UC-003</code></td>
+                <td><code>removeTaskFromLocalStorage</code></td>
+                <td>Deletes matching task from storage</td>
+                <td>Jest + JSDOM</td>
+              </tr>
+              <tr>
+                <td><code>UC-004</code></td>
+                <td><code>loadTasks</code></td>
+                <td>Hydrates task list across sessions</td>
+                <td>Jest + JSDOM</td>
+              </tr>
+              <tr>
+                <td><code>ST-001</code></td>
+                <td>End-to-End Flow</td>
+                <td>Auth, add, view, complete, delete &amp; reload</td>
+                <td>Selenium / IDE</td>
+              </tr>
+              <tr>
+                <td><code>ST-002</code></td>
+                <td>Auth &amp; API</td>
+                <td>Token auth + protected <code>/api/tasks</code> CRUD</td>
+                <td>Python / Node HTTP</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <p class="modal-credits">
+          <strong>Team:</strong> Anushka Hariom Gupta &bull; Utkarsha Anil Chavan &bull; Samruddhi Ramdas Ghawade
+          <br />
+          <strong>Guide:</strong> Ms. Manisha Desai &mdash; RMD Sinhgad School of Engineering, Warje, Pune
+        </p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification Container -->
+  <div id="toast-container" class="toast-container" aria-live="polite" aria-atomic="true"></div>
+
+  <script type="module" src="./script.js"></script>
+</body>
+</html>

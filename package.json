@@ -1,0 +1,35 @@
+{
+  "name": "taskmaster-todo-app",
+  "version": "1.0.0",
+  "description": "TaskMaster To-Do List Application with Aesthetic UI and Automated Unit, Integration, and API Testing Suite (SPPU STQA Mini Project)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "jest --verbose",
+    "test:unit": "jest tests/unit/test_script.test.js --verbose",
+    "test:coverage": "jest --coverage",
+    "test:api": "python tests/integration/api_test.py",
+    "test:e2e": "python tests/integration/integration_test.py"
+  },
+  "keywords": [
+    "todo",
+    "taskmaster",
+    "stqa",
+    "jest",
+    "selenium",
+    "testing"
+  ],
+  "authors": [
+    "Anushka Hariom Gupta",
+    "Utkarsha Anil Chavan",
+    "Samruddhi Ramdas Ghawade"
+  ],
+  "license": "MIT",
+  "devDependencies": {
+    "@babel/core": "^7.26.0",
+    "@babel/preset-env": "^7.26.0",
+    "babel-jest": "^29.7.0",
+    "jest": "^29.7.0",
+    "jest-environment-jsdom": "^29.7.0"
+  }
+}
